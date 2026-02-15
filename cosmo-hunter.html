@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cosmic Hunter Detector</title>
+    <style>
+        :root {
+            --neon-blue: #00f2ff;
+            --neon-purple: #bc13fe;
+            --dark-bg: #050505;
+        }
+
+        body {
+            background-color: var(--dark-bg);
+            color: white;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* Radar Header */
+        #header {
+            width: 100%;
+            padding: 20px;
+            text-align: center;
+            background: linear-gradient(to bottom, #111, transparent);
+        }
+
+        .points-display {
+            font-size: 3rem;
+            font-weight: bold;
+            color: var(--neon-blue);
+            text-shadow: 0 0 15px var(--neon-blue);
+            margin: 10px 0;
+        }
+
+        .rank-label {
+            color: var(--neon-purple);
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            font-size: 0.9rem;
+        }
+
+        /* Radar Circle */
+        #radar-container {
+            position: relative;
+            width: 280px;
+            height: 280px;
+            border: 2px solid #222;
+            border-radius: 50%;
+            margin: 20px 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: inset 0 0 50px #000;
+        }
+
+        #radar-beam {
+            position: absolute;
+            width: 50%;
+            height: 2px;
+            background: linear-gradient(to right, transparent, var(--neon-blue));
+            top: 50%;
+            left: 50%;
+            transform-origin: left;
+            animation: rotate 3s linear infinite;
+        }
+
+        /* Canvas dla detekcji */
+        canvas {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            opacity: 0.3;
+        }
+
+        video { display: none; }
+
+        /* Logi i status */
+        #status-box {
+            width: 80%;
+            background: rgba(20, 20, 20, 0.8);
+            border: 1px solid #333;
+            padding: 15px;
+            border-radius: 10px;
+            font-size: 0.8rem;
+            height: 100px;
+            overflow-y: hidden;
+        }
+
+        .hit-log {
+            color: var(--neon-blue);
+            border-left: 2px solid var(--neon-blue);
+            padding-left: 5px;
+            margin-bottom: 5px;
+            animation: slideIn 0.3s ease-out;
+        }
+
+        @keyframes rotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateX(-10px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+
+        .flash {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: white;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 999;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="flash" id="flash-effect"></div>
+
+    <div id="header">
+        <div class="rank-label" id="rank-name">Astro-Kadet</div>
+        <div class="points-display" id="score">0</div>
+        <div>CZĄSTECZEK KOSMICZNYCH</div>
+    </div>
+
+    <div id="radar-container">
+        <canvas id="c"></canvas>
+        <div id="radar-beam"></div>
+        <div style="z-index: 2; font-size: 0.7rem; color: #444;">ANALIZA MATRYCY...</div>
+    </div>
+
+    <div id="status-box" id="logs">
+        <div id="log-content">Czekam na zakrycie aparatu...</div>
+    </div>
+
+    <script>
+        let points = 0;
+        const scoreEl = document.getElementById('score');
+        const rankEl = document.getElementById('rank-name');
+        const logEl = document.getElementById('log-content');
+        const flashEl = document.getElementById('flash-effect');
+        
+        const canvas = document.getElementById('c');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const video = document.createElement('video');
+
+        // Progi i rangi
+        const RANKS = [
+            { min: 0, name: "Astro-Kadet" },
+            { min: 50, name: "Łowca Mionów" },
+            { min: 200, name: "Analizator Kwantowy" },
+            { min: 500, name: "Mistrz Galaktyki" }
+        ];
+
+        // Uruchomienie kamery
+        navigator.mediaDevices.getUserMedia({ 
+            video: { 
+                facingMode: "environment",
+                width: { ideal: 320 },
+                height: { ideal: 240 }
+            } 
+        }).then(stream => {
+            video.srcObject = stream;
+            video.play();
+            requestAnimationFrame(scan);
+        }).catch(err => {
+            logEl.innerHTML = "BŁĄD KAMERY: Proszę nadać uprawnienia.";
+        });
+
+        function scan() {
+            if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                canvas.width = 80; // Mały rozmiar dla super szybkości
+                canvas.height = 60;
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                
+                const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const data = frame.data;
+                
+                for (let i = 0; i < data.length; i += 4) {
+                    // Sprawdzamy jasność piksela (R+G+B) / 3
+                    let avg = (data[i] + data[i+1] + data[i+2]) / 3;
+                    
+                    // PRÓG DETEKCJI: Jeśli piksel jest jasny w ciemności
+                    if (avg > 70) { 
+                        registerHit(avg);
+                        break; 
+                    }
+                }
+            }
+            requestAnimationFrame(scan);
+        }
+
+        function registerHit(val) {
+            points++;
+            scoreEl.innerText = points;
+            
+            // Efekt wizualny
+            flashEl.style.opacity = "0.3";
+            setTimeout(() => flashEl.style.opacity = "0", 100);
+            
+            // Logowanie
+            const time = new Date().toLocaleTimeString();
+            const entry = document.createElement('div');
+            entry.className = 'hit-log';
+            entry.innerHTML = `[${time}] Wykryto cząstkę! (Intensywność: ${Math.round(val)})`;
+            logEl.prepend(entry);
+
+            // Aktualizacja rangi
+            RANKS.forEach(r => {
+                if(points >= r.min) rankEl.innerText = r.name;
+            });
+
+            // Komunikacja z Kodularem
+            if(window.AppInventor) {
+                window.AppInventor.setWebViewString("HIT|" + points);
+            }
+        }
+    </script>
+</body>
+</html>
